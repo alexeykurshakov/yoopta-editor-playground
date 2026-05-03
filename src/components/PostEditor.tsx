@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef } from 'react';
 import YooptaEditor, {
   createYooptaEditor,
   type YooptaContentValue,
+  type YooptaPlugin,
 } from '@yoopta/editor';
 import {
   FloatingToolbar,
@@ -36,95 +37,105 @@ import ImageGallery from '@/plugins/ImageGallery';
 
 // Local helpers
 import { mockUploadImage, mockUploadFile } from '@/lib/mockUploader';
-import { loadDraft, loadTitle, saveDraft, saveTitle, clearDraft } from '@/lib/storage';
-import { SEED_POST, SEED_TITLE } from '@/lib/seedPost';
+import { loadDraft, saveDraft } from '@/lib/storage';
+import { SEED_POST } from '@/lib/seedPost';
 
 const MARKS = [Bold, Italic, Underline, Strike, CodeMark, Highlight];
 
-function buildPlugins() {
-  // Mock upload handlers — return blob URLs synchronously after a small delay.
-  const imageUpload = async (file: File) => {
-    const asset = await mockUploadImage(file);
-    return {
-      src: asset.src,
-      alt: asset.alt ?? '',
-      sizes: { width: asset.width || 600, height: asset.height || 400 },
-    };
+// Mock upload handlers — return blob URLs after a small delay.
+const imageUpload = async (file: File) => {
+  const asset = await mockUploadImage(file);
+  return {
+    src: asset.src,
+    alt: asset.alt ?? '',
+    sizes: { width: asset.width || 600, height: asset.height || 400 },
   };
-  const videoUpload = async (file: File) => {
-    await new Promise((r) => setTimeout(r, 200));
-    return {
-      src: URL.createObjectURL(file),
-      sizes: { width: 720, height: 405 },
-    };
+};
+const videoUpload = async (file: File) => {
+  await new Promise((r) => setTimeout(r, 200));
+  return {
+    src: URL.createObjectURL(file),
+    sizes: { width: 720, height: 405 },
   };
-
-  // Configure plugins that need upload handlers. Yoopta plugin option types
-  // are loosely typed across versions, so cast through unknown at the boundary.
-  const ImageWithUpload = Image.extend({
-    options: { upload: imageUpload } as unknown as Parameters<typeof Image.extend>[0]['options'],
-  });
-  const VideoWithUpload = Video.extend({
-    options: { onUpload: videoUpload } as unknown as Parameters<typeof Video.extend>[0]['options'],
-  });
-  const FileWithUpload = File.extend({
-    options: { onUpload: mockUploadFile } as unknown as Parameters<typeof File.extend>[0]['options'],
-  });
-
-  return applyTheme([
-    Paragraph,
-    Headings.HeadingOne,
-    Headings.HeadingTwo,
-    Headings.HeadingThree,
-    Blockquote,
-    Callout,
-    Lists.NumberedList,
-    Lists.BulletedList,
-    Lists.TodoList,
-    Code,
-    CodeGroup,
-    Link,
-    Embed,
-    ImageWithUpload,
-    VideoWithUpload,
-    FileWithUpload,
-    Accordion,
-    Divider,
-    Table,
-    // Our custom one is appended last
-    ImageGallery,
-  ]);
-}
-
-export type PostEditorProps = {
-  /** Visual width budget for the writing column (desktop ≈ 720, mobile ≈ 343). */
-  width: number | string;
-  /** Slightly tightens spacing on mobile. */
-  compact?: boolean;
-  /** Shared instance id so both layouts can share the same editor across re-mounts. */
-  instanceId?: string;
 };
 
-export function PostEditor({ width, compact, instanceId }: PostEditorProps) {
-  const plugins = useMemo(() => buildPlugins(), []);
+// Plugins configured with mock uploaders. Yoopta plugin option types are
+// loosely typed across versions, so we cast through unknown at the boundary.
+const ImageWithUpload = Image.extend({
+  options: { upload: imageUpload } as unknown as Parameters<typeof Image.extend>[0]['options'],
+});
+const VideoWithUpload = Video.extend({
+  options: { onUpload: videoUpload } as unknown as Parameters<typeof Video.extend>[0]['options'],
+});
+const FileWithUpload = File.extend({
+  options: { onUpload: mockUploadFile } as unknown as Parameters<typeof File.extend>[0]['options'],
+});
+
+/**
+ * The full catalog of available plugins. `id` is the stable string used
+ * in the popover and in localStorage. Paragraph is always enabled because
+ * Yoopta needs at least one block plugin to insert into.
+ */
+export type PluginDef = {
+  id: string;
+  label: string;
+  /** True for plugins that cannot be turned off (paragraph). */
+  required?: boolean;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  plugin: YooptaPlugin<any, any>;
+};
+
+export const ALL_PLUGINS: PluginDef[] = [
+  { id: 'paragraph', label: 'Paragraph', required: true, plugin: Paragraph },
+  { id: 'heading-one', label: 'Heading 1', plugin: Headings.HeadingOne },
+  { id: 'heading-two', label: 'Heading 2', plugin: Headings.HeadingTwo },
+  { id: 'heading-three', label: 'Heading 3', plugin: Headings.HeadingThree },
+  { id: 'blockquote', label: 'Quote', plugin: Blockquote },
+  { id: 'callout', label: 'Callout', plugin: Callout },
+  { id: 'bulleted-list', label: 'Bulleted list', plugin: Lists.BulletedList },
+  { id: 'numbered-list', label: 'Numbered list', plugin: Lists.NumberedList },
+  { id: 'todo-list', label: 'Todo list', plugin: Lists.TodoList },
+  { id: 'code', label: 'Code', plugin: Code },
+  { id: 'code-group', label: 'Code group', plugin: CodeGroup },
+  { id: 'link', label: 'Link', plugin: Link },
+  { id: 'embed', label: 'Embed', plugin: Embed },
+  { id: 'image', label: 'Image', plugin: ImageWithUpload },
+  { id: 'image-gallery', label: 'Image gallery', plugin: ImageGallery },
+  { id: 'video', label: 'Video', plugin: VideoWithUpload },
+  { id: 'file', label: 'File', plugin: FileWithUpload },
+  { id: 'accordion', label: 'Accordion', plugin: Accordion },
+  { id: 'divider', label: 'Divider', plugin: Divider },
+  { id: 'table', label: 'Table', plugin: Table },
+];
+
+export type PostEditorProps = {
+  /** Set of plugin ids currently active. Paragraph is forced on regardless. */
+  enabledPluginIds: ReadonlySet<string>;
+};
+
+export function PostEditor({ enabledPluginIds }: PostEditorProps) {
+  // Re-create plugins + editor whenever the enabled set changes.
+  const plugins = useMemo(
+    () =>
+      applyTheme(
+        ALL_PLUGINS
+          .filter((p) => p.required || enabledPluginIds.has(p.id))
+          .map((p) => p.plugin),
+      ),
+    [enabledPluginIds],
+  );
+
   const initialValue = useMemo<YooptaContentValue>(
     () => loadDraft() ?? SEED_POST,
     [],
   );
 
   const editor = useMemo(
-    () => createYooptaEditor({ plugins, marks: MARKS, value: initialValue, id: instanceId }),
-    [plugins, initialValue, instanceId],
+    () => createYooptaEditor({ plugins, marks: MARKS, value: initialValue }),
+    [plugins, initialValue],
   );
 
-  const [title, setTitle] = useState<string>(() => loadTitle() || SEED_TITLE);
-
-  // Persist title
-  useEffect(() => {
-    saveTitle(title);
-  }, [title]);
-
-  // Persist editor content (debounced)
+  // Debounced draft persistence
   const saveTimer = useRef<number | null>(null);
   const onChange = (value: YooptaContentValue) => {
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
@@ -132,45 +143,18 @@ export function PostEditor({ width, compact, instanceId }: PostEditorProps) {
   };
 
   return (
-    <div
-      className="post-editor"
-      data-compact={compact ? 'true' : undefined}
-      style={{ ['--editor-width' as string]: typeof width === 'number' ? `${width}px` : width }}
-    >
-      <header className="post-editor__header">
-        <input
-          className="post-editor__title"
-          placeholder="Post title"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <button
-          type="button"
-          className="post-editor__reset"
-          onClick={() => {
-            clearDraft();
-            window.location.reload();
-          }}
-          aria-label="Reset draft"
-          title="Reset draft to seed content"
-        >
-          Reset
-        </button>
-      </header>
-
-      <div className="post-editor__canvas">
-        <YooptaEditor
-          editor={editor}
-          onChange={onChange}
-          placeholder="Type / for blocks, or just start writing…"
-          autoFocus={false}
-          style={{ width: '100%' }}
-        >
-          <SlashCommandMenu />
-          <FloatingToolbar />
-          <FloatingBlockActions />
-        </YooptaEditor>
-      </div>
+    <div className="post-editor">
+      <YooptaEditor
+        editor={editor}
+        onChange={onChange}
+        placeholder="Type / for blocks, or just start writing…"
+        autoFocus={false}
+        style={{ width: '100%' }}
+      >
+        <SlashCommandMenu />
+        <FloatingToolbar />
+        <FloatingBlockActions />
+      </YooptaEditor>
     </div>
   );
 }

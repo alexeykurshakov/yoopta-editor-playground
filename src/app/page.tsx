@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { MobileFrame } from '@/components/MobileFrame';
-import { DesktopFrame } from '@/components/DesktopFrame';
-import { LayoutSwitcher, type LayoutMode } from '@/components/LayoutSwitcher';
+import { ALL_PLUGINS } from '@/components/PostEditor';
+import { PluginsPopover } from '@/components/PluginsPopover';
+import { clearDraft } from '@/lib/storage';
 
 // Slate (Yoopta's underlying engine) injects DOM attributes that don't
 // survive SSR cleanly. Render the editor client-only.
@@ -13,47 +13,77 @@ const PostEditor = dynamic(() => import('@/components/PostEditor.client'), {
   loading: () => <div className="post-editor__loading">Loading editor…</div>,
 });
 
-const MODE_KEY = 'yoopta-playground:mode-v1';
+const PLUGINS_KEY = 'yoopta-playground:plugins-v1';
+
+// All toggleable plugins start enabled by default.
+const DEFAULT_ENABLED_IDS = new Set(
+  ALL_PLUGINS.filter((p) => !p.required).map((p) => p.id),
+);
+
+function loadEnabled(): Set<string> {
+  if (typeof window === 'undefined') return new Set(DEFAULT_ENABLED_IDS);
+  try {
+    const raw = window.localStorage.getItem(PLUGINS_KEY);
+    if (!raw) return new Set(DEFAULT_ENABLED_IDS);
+    const ids = JSON.parse(raw) as string[];
+    if (!Array.isArray(ids)) return new Set(DEFAULT_ENABLED_IDS);
+    return new Set(ids);
+  } catch {
+    return new Set(DEFAULT_ENABLED_IDS);
+  }
+}
 
 export default function PlaygroundPage() {
-  const [mode, setMode] = useState<LayoutMode>('desktop');
+  // Server render uses defaults; client reads persisted set after mount.
+  const [enabled, setEnabled] = useState<Set<string>>(DEFAULT_ENABLED_IDS);
   const [hydrated, setHydrated] = useState(false);
 
-  // Read persisted mode after hydration to avoid SSR mismatch
   useEffect(() => {
-    const saved = window.localStorage.getItem(MODE_KEY) as LayoutMode | null;
-    if (saved === 'mobile' || saved === 'desktop') setMode(saved);
+    setEnabled(loadEnabled());
     setHydrated(true);
   }, []);
 
   useEffect(() => {
-    if (hydrated) window.localStorage.setItem(MODE_KEY, mode);
-  }, [mode, hydrated]);
+    if (!hydrated) return;
+    window.localStorage.setItem(PLUGINS_KEY, JSON.stringify([...enabled]));
+  }, [enabled, hydrated]);
+
+  // Re-key the editor so plugin set changes recreate the editor instance.
+  const editorKey = [...enabled].sort().join('|');
+
+  const onPluginsChange = useCallback((next: ReadonlySet<string>) => {
+    setEnabled(new Set(next));
+  }, []);
+
+  const onReset = () => {
+    clearDraft();
+    window.localStorage.removeItem(PLUGINS_KEY);
+    window.location.reload();
+  };
 
   return (
     <main className="page">
       <header className="page__topbar">
-        <div className="page__brand">
-          <span className="page__brand-mark" aria-hidden>◆</span>
-          <span>Yoopta Playground</span>
-          <span className="page__brand-sub">Post creation UX</span>
+        <span className="page__brand">Yoopta Playground</span>
+        <div className="page__actions">
+          <PluginsPopover
+            plugins={ALL_PLUGINS}
+            enabledIds={enabled}
+            onChange={onPluginsChange}
+          />
+          <button
+            type="button"
+            className="page__reset"
+            onClick={onReset}
+            title="Clear draft and plugin selection"
+          >
+            Reset
+          </button>
         </div>
-        <LayoutSwitcher mode={mode} onChange={setMode} />
-        <div className="page__hint">Drafts auto-save · Refresh-safe</div>
       </header>
 
-      <section className="page__stage" data-mode={mode}>
-        {mode === 'desktop' ? (
-          <DesktopFrame>
-            {/* key forces a fresh editor instance per layout change so the
-                themed UI re-measures floating positions correctly */}
-            <PostEditor key="desktop" width={720} instanceId="desktop" />
-          </DesktopFrame>
-        ) : (
-          <MobileFrame>
-            <PostEditor key="mobile" width="100%" compact instanceId="mobile" />
-          </MobileFrame>
-        )}
+      <section className="page__content">
+        <PostEditor key={editorKey} enabledPluginIds={enabled} />
       </section>
     </main>
   );
