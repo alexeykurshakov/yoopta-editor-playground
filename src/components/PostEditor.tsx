@@ -1,17 +1,15 @@
 'use client';
 
-import { useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import YooptaEditor, {
   createYooptaEditor,
+  type RenderBlockProps,
   type YooptaContentValue,
   type YooptaPlugin,
 } from '@yoopta/editor';
-import {
-  FloatingToolbar,
-  FloatingBlockActions,
-  SlashCommandMenu,
-} from '@yoopta/ui';
 import { applyTheme } from '@yoopta/themes-shadcn';
+import { BlockDndContext, SortableBlock } from '@yoopta/ui/block-dnd';
+import { EditorChrome } from '@/components/EditorChrome';
 
 // Block plugins
 import Paragraph from '@yoopta/paragraph';
@@ -142,19 +140,31 @@ export function PostEditor({ enabledPluginIds }: PostEditorProps) {
     saveTimer.current = window.setTimeout(() => saveDraft(value), 250);
   };
 
+  // Wrap each block in SortableBlock so the floating drag-handle can
+  // reorder blocks via @dnd-kit (provided by BlockDndContext below).
+  const renderBlock = useCallback(
+    ({ children, blockId }: RenderBlockProps) => (
+      <SortableBlock id={blockId} useDragHandle>
+        {children}
+      </SortableBlock>
+    ),
+    [],
+  );
+
   return (
     <div className="post-editor">
-      <YooptaEditor
-        editor={editor}
-        onChange={onChange}
-        placeholder="Type / for blocks, or just start writing…"
-        autoFocus={false}
-        style={{ width: '100%' }}
-      >
-        <SlashCommandMenu />
-        <FloatingToolbar />
-        <FloatingBlockActions />
-      </YooptaEditor>
+      <BlockDndContext editor={editor}>
+        <YooptaEditor
+          editor={editor}
+          onChange={onChange}
+          placeholder="Type / for blocks, or just start writing…"
+          autoFocus={false}
+          renderBlock={renderBlock}
+          style={{ width: '100%' }}
+        >
+          <EditorChrome />
+        </YooptaEditor>
+      </BlockDndContext>
     </div>
   );
 }
