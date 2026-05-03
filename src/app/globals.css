@@ -287,6 +287,13 @@ body {
   position: relative;
 }
 
+.post-editor__loading {
+  padding: 80px 0;
+  text-align: center;
+  color: var(--neutral-400);
+  font-size: 14px;
+}
+
 /* Tighten Yoopta typography to feel Notion-like */
 .yoopta-editor {
   font-size: 16px;

@@ -3,10 +3,12 @@ import type { YooptaContentValue } from '@yoopta/editor';
 // A small seed post so the editor isn't empty on first load.
 // Uses raw block format directly — no editor instance needed.
 
+// Deterministic IDs — using Math.random() here would produce different
+// values on server vs. client and trigger React hydration mismatches.
 let counter = 0;
 const id = (): string => {
   counter += 1;
-  return `seed-${counter}-${Math.random().toString(36).slice(2, 9)}`;
+  return `seed-${counter.toString(36).padStart(4, '0')}`;
 };
 
 const blocks: YooptaContentValue = {};

@@ -1,10 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { PostEditor } from '@/components/PostEditor';
+import dynamic from 'next/dynamic';
 import { MobileFrame } from '@/components/MobileFrame';
 import { DesktopFrame } from '@/components/DesktopFrame';
 import { LayoutSwitcher, type LayoutMode } from '@/components/LayoutSwitcher';
+
+// Slate (Yoopta's underlying engine) injects DOM attributes that don't
+// survive SSR cleanly. Render the editor client-only.
+const PostEditor = dynamic(() => import('@/components/PostEditor.client'), {
+  ssr: false,
+  loading: () => <div className="post-editor__loading">Loading editor…</div>,
+});
 
 const MODE_KEY = 'yoopta-playground:mode-v1';
 
