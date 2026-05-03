@@ -1,0 +1,42 @@
+; Systemd unit to run the Yoopta playground as a long-lived service.
+;
+; Install on the AWS host:
+;   sudo cp deploy/systemd/yoopta-playground.service /etc/systemd/system/
+;   sudo systemctl daemon-reload
+;   sudo systemctl enable --now yoopta-playground
+;
+; Adjust User, WorkingDirectory and the node binary path to match the host.
+
+[Unit]
+Description=Yoopta Editor Playground (Next.js)
+Documentation=https://github.com/Darginec05/Yoopta-Editor
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/srv/yoopta-editor-playground
+
+; Build is done out-of-band: `npm ci --legacy-peer-deps && npm run build`.
+; The unit just runs `next start`. Port matches the nginx upstream.
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOSTNAME=127.0.0.1
+Environment=NEXT_PUBLIC_BASE_PATH=/editor
+
+; Use the system node; swap to nvm/asdf shims if you use a node manager.
+ExecStart=/usr/bin/npm run start
+
+Restart=always
+RestartSec=5
+
+; Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+ReadWritePaths=/srv/yoopta-editor-playground
+
+[Install]
+WantedBy=multi-user.target
